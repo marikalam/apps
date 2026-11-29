@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { geoDistance } from 'd3-geo';
 import { Confetti, CountUp, Globie } from './bits.jsx';
 import { BY_ID, flagUrl } from './geo.js';
 import { KINDS } from './levels.js';
 import { againQuestion } from './questions.js';
-import { feedback, playFanfare, speak, stopSpeaking } from './sound.js';
+import { feedback, playFanfare, playPop, speak, stopSpeaking } from './sound.js';
 import WorldMap from './WorldMap.jsx';
 
 const PRAISE = ['Great job', 'You got it', 'Awesome', 'Way to go', 'Super explorer', 'Brilliant'];
@@ -28,7 +29,7 @@ function Progress({ index, results, total }) {
 
 // The top of a question: a map with a country lit up, a map to tap, a
 // flag, or a name.
-function Prompt({ q, world, picked, onTapMap, homeId }) {
+function Prompt({ q, world, picked, onTapMap, homeId, hint }) {
   const kind = KINDS[q.kind];
   if (q.prompt.kind === 'map') {
     const colorOf = (id) => {
@@ -55,12 +56,22 @@ function Prompt({ q, world, picked, onTapMap, homeId }) {
         <WorldMap
           world={world}
           view={{ fit: q.prompt.area }}
-          height={330}
+          height={360}
           colorOf={colorOf}
           dots={q.prompt.area}
+          pannable
+          ring={hint && !picked ? q.answer : null}
           onTap={(id) => !picked && onTapMap(id)}
         />
-        <p className="prompt-map-hint">{picked ? (picked === q.answer ? 'Found it!' : `That’s ${BY_ID[picked]?.name}. ${BY_ID[q.answer].name} is the green one.`) : 'Tap the country on the map'}</p>
+        <p className="prompt-map-hint">
+          {picked
+            ? picked === q.answer
+              ? 'Found it!'
+              : `That’s ${BY_ID[picked]?.name}. ${BY_ID[q.answer].name} is the green one.`
+            : hint
+              ? hint
+              : 'Tap the country on the map. Pinch to zoom in.'}
+        </p>
       </div>
     );
   }
@@ -82,6 +93,31 @@ function Prompt({ q, world, picked, onTapMap, homeId }) {
       <span className="prompt-hint">Tap to hear it</span>
     </button>
   );
+}
+
+// The country whose middle is closest to this one's (for a find-it hint).
+function nearestTo(world, id) {
+  const c = world.info[id]?.centroid;
+  let best = null;
+  let bestD = Infinity;
+  for (const [other, info] of Object.entries(world.info)) {
+    if (other === id || !BY_ID[other]) continue;
+    const d = geoDistance(c, info.centroid);
+    if (d < bestD) {
+      bestD = d;
+      best = other;
+    }
+  }
+  return best;
+}
+
+// What the hint says for a find-it question.
+function findHint(world, id) {
+  const c = BY_ID[id];
+  const near = c.borders.length ? c.borders[0] : nearestTo(world, id);
+  const where = `It’s in ${c.sub === 'Caribbean' ? 'the Caribbean' : c.sub}`;
+  if (!near) return `${where}. Look inside the circle.`;
+  return `${where}, ${c.borders.length ? 'next to' : 'near'} ${BY_ID[near].name}. Look inside the circle.`;
 }
 
 function Results({ score, total, title, name, onAgain, onHome }) {
@@ -132,11 +168,36 @@ export default function Quiz({ title, build, world, profile, onAnswer, onRoundDo
   const [picked, setPicked] = useState(null);
   const [results, setResults] = useState([]);
   const [done, setDone] = useState(false);
+  const [hint, setHint] = useState(null);
   const nextRef = useRef(null);
 
   const q = questions[index];
   const score = results.filter((r, i) => r && !questions[i]?.retry).length;
   const asked = questions.filter((x) => !x.retry).length;
+
+  // For choice questions the hint takes away half of the wrong answers
+  // (picked once per question, so they don't change on a re-render).
+  const hiddenChoices = useMemo(() => {
+    if (!q) return new Set();
+    const wrong = q.choices.map((c) => c.id).filter((id) => id !== q.answer);
+    for (let i = wrong.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [wrong[i], wrong[j]] = [wrong[j], wrong[i]];
+    }
+    return new Set(wrong.slice(0, Math.ceil(wrong.length / 2)));
+  }, [q]);
+
+  function showHint() {
+    if (q.prompt.kind === 'find') {
+      const text = findHint(world, q.answer);
+      setHint(text);
+      speak(text.replace(' Look inside the circle.', ''));
+    } else {
+      const n = hiddenChoices.size;
+      setHint(`${n === 1 ? 'One wrong answer is' : `${n} wrong answers are`} gone. Pick from the rest!`);
+    }
+    playPop();
+  }
 
   useEffect(() => {
     if (!q || done) return undefined;
@@ -180,6 +241,7 @@ export default function Quiz({ title, build, world, profile, onAnswer, onRoundDo
     }
     setIndex(index + 1);
     setPicked(null);
+    setHint(null);
   }
 
   function again() {
@@ -188,6 +250,7 @@ export default function Quiz({ title, build, world, profile, onAnswer, onRoundDo
     setPicked(null);
     setResults([]);
     setDone(false);
+    setHint(null);
   }
 
   if (done) return <Results score={score} total={asked} title={title} name={profile.name} onAgain={again} onHome={onHome} />;
@@ -217,14 +280,28 @@ export default function Quiz({ title, build, world, profile, onAnswer, onRoundDo
         </span>
         <h2 className="question-title">{q.title}</h2>
       </div>
-      <Prompt key={`${index}-${q.key}`} q={q} world={world} picked={picked} onTapMap={answer} homeId={profile.home} />
+      <Prompt key={`${index}-${q.key}`} q={q} world={world} picked={picked} onTapMap={answer} homeId={profile.home} hint={hint} />
+      {!picked && (q.prompt.kind === 'find' || q.choices.length > 2) && (
+        <div className="hint-row">
+          {hint && q.prompt.kind !== 'find' ? (
+            <p className="hint-text">💡 {hint}</p>
+          ) : (
+            !hint && (
+              <button className="hint-btn" onClick={showHint}>
+                💡 Hint
+              </button>
+            )
+          )}
+        </div>
+      )}
       {q.choices.length > 0 && (
         <div className={`choices choices-${q.style}`}>
           {q.choices.map((c) => {
             let state = '';
             if (picked) state = c.id === q.answer ? 'choice-right' : c.id === picked ? 'choice-wrong' : 'choice-dim';
+            else if (hint && hiddenChoices.has(c.id)) state = 'choice-gone';
             return (
-              <button key={c.id} className={`choice ${state}`} onClick={() => answer(c.id)}>
+              <button key={c.id} className={`choice ${state}`} disabled={state === 'choice-gone'} onClick={() => answer(c.id)}>
                 {c.flag && <img className="choice-flag" src={flagUrl(c.flag)} alt={picked ? BY_ID[c.flag].name : 'A flag'} />}
                 {c.label && <span className="choice-label">{c.label}</span>}
                 {picked && c.flag && <span className="choice-caption">{BY_ID[c.flag].name}</span>}

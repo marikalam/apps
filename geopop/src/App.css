@@ -2205,3 +2205,33 @@ button {
 .celebrate { position: relative; overflow: hidden; text-align: center; }
 .celebrate-stamp { font-size: 64px; animation: star-in 0.6s ease both; }
 .welcome .home-picker-list { max-height: 34vh; }
+
+/* ---------- hints */
+.hint-row { display: flex; justify-content: center; min-height: 0; }
+.hint-btn {
+  appearance: none;
+  border: none;
+  cursor: pointer;
+  background: #fff4cc;
+  color: #8a5a00;
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 16px;
+  box-shadow: var(--shadow-sm);
+}
+.hint-text { margin: 0; text-align: center; font-weight: 700; color: #8a5a00; }
+.choice-gone { opacity: 0.18; pointer-events: none; filter: grayscale(1); }
+.map-ring {
+  fill: rgba(255, 196, 0, 0.18);
+  stroke: #f5a524;
+  stroke-width: 3px;
+  stroke-dasharray: 6 5;
+  pointer-events: none;
+  animation: ring-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ring-pulse {
+  0%, 100% { stroke-opacity: 1; }
+  50% { stroke-opacity: 0.35; }
+}

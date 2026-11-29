@@ -34,8 +34,10 @@ function reachDeg(main, center) {
 //         shows the whole world turned to face that longitude.
 //   colorOf(id) -> a CSS class for each country's fill.
 //   onTap(id) when a country is tapped.
-//   pannable: drag to move, pinch / wheel / buttons to zoom (Explore).
-function WorldMap({ world, view, height = 260, colorOf, onTap, homeId, pannable = false, dots = [] }) {
+//   pannable: drag to move, pinch / wheel / buttons to zoom (Explore and
+//         the find-it maps).
+//   ring: a country id to circle (a hint).
+function WorldMap({ world, view, height = 260, colorOf, onTap, homeId, pannable = false, dots = [], ring = null }) {
   const H = height;
   const projection = useMemo(() => {
     const p = geoNaturalEarth1().precision(0.3);
@@ -98,6 +100,19 @@ function WorldMap({ world, view, height = 260, colorOf, onTap, homeId, pannable 
 
   const sphere = useMemo(() => path({ type: 'Sphere' }), [path]);
   const graticule = useMemo(() => path(geoGraticule10()), [path]);
+  // A circle around the hint country, a bit bigger than it so it doesn't
+  // give the exact spot away.
+  const ringShape = useMemo(() => {
+    if (!ring || !world.info[ring]) return null;
+    const xy = projection(world.info[ring].centroid);
+    if (!xy) return null;
+    let r = 0;
+    if (world.info[ring].main.type !== 'Point') {
+      const [[x0, y0], [x1, y1]] = path.bounds(world.info[ring].main);
+      r = Math.hypot(x1 - x0, y1 - y0) / 2;
+    }
+    return { x: xy[0], y: xy[1], r: Math.min(Math.max(r * 1.6, 22), 90) };
+  }, [ring, world, projection, path]);
   const homeXY = homeId && world.info[homeId] ? projection(world.info[homeId].centroid) : null;
 
   // Panning and zooming (Explore only): an SVG transform on top of the
@@ -108,11 +123,11 @@ function WorldMap({ world, view, height = 260, colorOf, onTap, homeId, pannable 
   const sphereBox = useMemo(() => path.bounds({ type: 'Sphere' }), [path]);
   const startZoom = useMemo(() => {
     const [[x0, y0], [x1, y1]] = sphereBox;
-    const k = pannable ? Math.max(1, Math.min(MAX_ZOOM, (H - 24) / (y1 - y0))) : 1;
+    const k = pannable && !view.focus && !view.fit ? Math.max(1, Math.min(MAX_ZOOM, (H - 24) / (y1 - y0))) : 1;
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
     return { k, x: W / 2 - cx * k, y: H / 2 - cy * k };
-  }, [sphereBox, pannable, H]);
+  }, [sphereBox, pannable, H, view.focus, view.fit]);
   const [zoom, setZoomRaw] = useState(startZoom);
   const zoomRef = useRef(zoom);
   // Keep at least part of the world on screen, and center it when it's
@@ -256,6 +271,9 @@ function WorldMap({ world, view, height = 260, colorOf, onTap, homeId, pannable 
               />
             );
           })}
+          {ringShape && (
+            <circle cx={ringShape.x} cy={ringShape.y} r={ringShape.r} className="map-ring" vectorEffect="non-scaling-stroke" />
+          )}
           {homeXY && (
             <text x={homeXY[0]} y={homeXY[1]} className="map-home" fontSize={16 / k} textAnchor="middle" dominantBaseline="central">
               ★
