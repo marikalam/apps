@@ -1006,8 +1006,11 @@ button {
 .progress-dots {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
   width: 100%;
-  max-width: 220px;
+  max-width: 260px;
 }
 
 .progress-dot {
