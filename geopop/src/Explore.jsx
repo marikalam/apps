@@ -32,11 +32,11 @@ export function Explore({ world, profile, levels, reached }) {
   return (
     <div className="explore">
       <h2 className="explore-title">Explore the world</h2>
-      <p className="explore-sub">Drag the map, zoom in, and tap any country.</p>
+      <p className="explore-sub">Drag the map, pinch to zoom, and tap any country.</p>
       <WorldMap
         world={world}
         view={{ world: world.info[home].centroid[0] }}
-        height={300}
+        height={480}
         colorOf={colorOf}
         homeId={home}
         pannable

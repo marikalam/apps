@@ -1,7 +1,8 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { geoCircle, geoDistance, geoGraticule10, geoNaturalEarth1, geoPath } from 'd3-geo';
 
 const W = 400;
+const MAX_ZOOM = 20;
 
 // The average longitude of some places (so the map can turn to face them;
 // works across the Pacific, where longitudes jump from 180 to -180).
@@ -33,7 +34,7 @@ function reachDeg(main, center) {
 //         shows the whole world turned to face that longitude.
 //   colorOf(id) -> a CSS class for each country's fill.
 //   onTap(id) when a country is tapped.
-//   pannable: drag to move, buttons to zoom (Explore).
+//   pannable: drag to move, pinch / wheel / buttons to zoom (Explore).
 function WorldMap({ world, view, height = 260, colorOf, onTap, homeId, pannable = false, dots = [] }) {
   const H = height;
   const projection = useMemo(() => {
@@ -100,49 +101,128 @@ function WorldMap({ world, view, height = 260, colorOf, onTap, homeId, pannable 
   const homeXY = homeId && world.info[homeId] ? projection(world.info[homeId].centroid) : null;
 
   // Panning and zooming (Explore only): an SVG transform on top of the
-  // projection, so dragging doesn't redraw the shapes.
-  const [zoom, setZoom] = useState({ k: 1, x: 0, y: 0 });
-  const drag = useRef(null);
+  // projection, so dragging and pinching don't redraw the shapes. Explore
+  // opens zoomed in so the land fills the whole (tall) map; pinch or −
+  // back out to see the whole world at once.
   const svgRef = useRef(null);
+  const sphereBox = useMemo(() => path.bounds({ type: 'Sphere' }), [path]);
+  const startZoom = useMemo(() => {
+    const [[x0, y0], [x1, y1]] = sphereBox;
+    const k = pannable ? Math.max(1, Math.min(MAX_ZOOM, (H - 24) / (y1 - y0))) : 1;
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    return { k, x: W / 2 - cx * k, y: H / 2 - cy * k };
+  }, [sphereBox, pannable, H]);
+  const [zoom, setZoomRaw] = useState(startZoom);
+  const zoomRef = useRef(zoom);
+  // Keep at least part of the world on screen, and center it when it's
+  // smaller than the map.
+  const setZoom = (z) => {
+    const [[x0, y0], [x1, y1]] = sphereBox;
+    const k = Math.min(MAX_ZOOM, Math.max(1, z.k));
+    const fit = (t, a, b, size) => {
+      const lo = size - k * b;
+      const hi = -k * a;
+      return lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, t));
+    };
+    const next = { k, x: fit(z.x, x0, x1, W), y: fit(z.y, y0, y1, H) };
+    zoomRef.current = next;
+    setZoomRaw(next);
+  };
+  const pointers = useRef(new Map());
+  const gesture = useRef(null);
+  const moved = useRef(false);
   const toSvg = (e) => {
     const r = svgRef.current.getBoundingClientRect();
     return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H];
   };
   function tapAt(e, id) {
-    if (drag.current?.moved) return;
+    if (moved.current) return;
     if (id && onTap) onTap(id, e);
   }
-  function zoomBy(f) {
-    setZoom((z) => {
-      const k = Math.min(12, Math.max(1, z.k * f));
-      const cx = W / 2;
-      const cy = H / 2;
-      return { k, x: cx - ((cx - z.x) / z.k) * k, y: cy - ((cy - z.y) / z.k) * k };
-    });
+  // Zoom by f, keeping the point (px, py) of the map where it is.
+  function zoomAround(f, px = W / 2, py = H / 2) {
+    const z = zoomRef.current;
+    const k = Math.min(MAX_ZOOM, Math.max(1, z.k * f));
+    setZoom({ k, x: px - ((px - z.x) / z.k) * k, y: py - ((py - z.y) / z.k) * k });
+  }
+  // Start a drag (one finger) or a pinch (two) from the fingers down now.
+  function startGesture() {
+    const pts = [...pointers.current.values()];
+    const z = zoomRef.current;
+    if (pts.length >= 2) {
+      const [a, b] = pts;
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      gesture.current = { pinch: true, dist: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mid, z };
+    } else if (pts.length === 1) {
+      gesture.current = { pinch: false, start: pts[0], z };
+    } else {
+      gesture.current = null;
+    }
+  }
+  function endPointer(e) {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.delete(e.pointerId);
+    startGesture();
+    // Let the click that follows a drag or pinch see that it moved.
+    if (pointers.current.size === 0) setTimeout(() => (moved.current = false), 0);
   }
   const panHandlers = pannable
     ? {
         onPointerDown: (e) => {
-          drag.current = { start: toSvg(e), z: zoom, moved: false };
+          if (pointers.current.size === 0) moved.current = false;
+          pointers.current.set(e.pointerId, toSvg(e));
+          startGesture();
         },
         onPointerMove: (e) => {
-          if (!drag.current) return;
-          const [x, y] = toSvg(e);
-          const dx = x - drag.current.start[0];
-          const dy = y - drag.current.start[1];
-          if (Math.abs(dx) + Math.abs(dy) > 6) drag.current.moved = true;
-          if (drag.current.moved) setZoom({ ...drag.current.z, x: drag.current.z.x + dx, y: drag.current.z.y + dy });
+          if (!pointers.current.has(e.pointerId) || !gesture.current) return;
+          pointers.current.set(e.pointerId, toSvg(e));
+          const g = gesture.current;
+          const pts = [...pointers.current.values()];
+          if (g.pinch && pts.length >= 2) {
+            const [a, b] = pts;
+            const dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+            const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+            const k = Math.min(MAX_ZOOM, Math.max(1, (g.z.k * dist) / g.dist));
+            // The spot of the map under the fingers stays under them.
+            const px = (g.mid[0] - g.z.x) / g.z.k;
+            const py = (g.mid[1] - g.z.y) / g.z.k;
+            moved.current = true;
+            setZoom({ k, x: mid[0] - px * k, y: mid[1] - py * k });
+          } else if (!g.pinch) {
+            const [x, y] = pts[0];
+            const dx = x - g.start[0];
+            const dy = y - g.start[1];
+            if (Math.abs(dx) + Math.abs(dy) > 6) moved.current = true;
+            if (moved.current) setZoom({ ...g.z, x: g.z.x + dx, y: g.z.y + dy });
+          }
         },
-        onPointerUp: () => {
-          setTimeout(() => {
-            drag.current = null;
-          }, 0);
-        },
-        onPointerLeave: () => {
-          drag.current = null;
-        },
+        onPointerUp: endPointer,
+        onPointerCancel: endPointer,
+        onPointerLeave: endPointer,
       }
     : {};
+  // Mouse wheel and trackpad pinch zoom around the pointer (they need a
+  // non-passive listener so the page doesn't scroll instead). Safari's own
+  // pinch gesture is stopped so it doesn't zoom the whole page.
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!pannable || !el) return undefined;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const [px, py] = toSvg(e);
+      zoomAround(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), px, py);
+    };
+    const stop = (e) => e.preventDefault();
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('gesturestart', stop);
+    el.addEventListener('gesturechange', stop);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('gesturestart', stop);
+      el.removeEventListener('gesturechange', stop);
+    };
+  });
   const k = pannable ? zoom.k : 1;
 
   return (
@@ -185,13 +265,13 @@ function WorldMap({ world, view, height = 260, colorOf, onTap, homeId, pannable 
       </svg>
       {pannable && (
         <div className="map-zoom">
-          <button onClick={() => zoomBy(1.6)} aria-label="Zoom in">
+          <button onClick={() => zoomAround(1.6)} aria-label="Zoom in">
             +
           </button>
-          <button onClick={() => zoomBy(1 / 1.6)} aria-label="Zoom out">
+          <button onClick={() => zoomAround(1 / 1.6)} aria-label="Zoom out">
             −
           </button>
-          <button onClick={() => setZoom({ k: 1, x: 0, y: 0 })} aria-label="Whole map">
+          <button onClick={() => setZoom({ k: 1, x: 0, y: 0 })} aria-label="Whole world">
             ⟲
           </button>
         </div>
