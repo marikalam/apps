@@ -177,59 +177,108 @@ function savePending(pending) {
   }
 }
 
-// false only when the account couldn't be reached (try again later).
+// true once the account has the change. Anything else (offline, or the
+// account said no) leaves it waiting on this device to be tried again,
+// so a change is never quietly lost.
 async function upsertProfile(user, profile) {
   try {
     const { error } = await supabase.from(TABLE).upsert(
       {
         owner_id: user.id,
         profile_key: profile.id,
-        name: profile.name,
+        name: profile.name?.trim() || 'Player',
         grade: profile.grade,
         progress: profile.progress || {},
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'owner_id,profile_key' },
     );
-    if (error) {
-      if (isOffline(error)) return false;
-      console.error('Could not save WordPop player', error);
-    }
-    return true;
+    if (!error) return true;
+    if (!isOffline(error)) console.error('Could not save WordPop player', error);
+    return false;
   } catch (err) {
-    if (isOffline(err)) return false;
-    console.error('Could not reach WordPop storage', err);
-    return true;
+    if (!isOffline(err)) console.error('Could not reach WordPop storage', err);
+    return false;
   }
 }
 
 async function removeProfile(user, profileId) {
   try {
     const { error } = await supabase.from(TABLE).delete().eq('owner_id', user.id).eq('profile_key', profileId);
-    if (error) {
-      if (isOffline(error)) return false;
-      console.error('Could not delete WordPop player', error);
-    }
-    return true;
+    if (!error) return true;
+    if (!isOffline(error)) console.error('Could not delete WordPop player', error);
+    return false;
   } catch (err) {
-    if (isOffline(err)) return false;
-    return true;
+    if (!isOffline(err)) console.error('Could not reach WordPop storage', err);
+    return false;
   }
 }
 
-export async function flushPendingCloud() {
-  const pending = loadPending();
-  if (!Object.keys(pending.upserts).length && !pending.deletes.length) return true;
-  const user = await sessionUser();
-  if (!user) return false;
-  for (const id of Object.keys(pending.upserts)) {
-    if (await upsertProfile(user, pending.upserts[id])) delete pending.upserts[id];
-  }
-  const still = [];
-  for (const id of pending.deletes) if (!(await removeProfile(user, id))) still.push(id);
-  pending.deletes = still;
-  savePending(pending);
+// Whether the account is up to date, for the Players screen: 'saved',
+// 'saving', or 'waiting' (kept on this device; tried again soon).
+let saveStatus = 'saved';
+const statusListeners = new Set();
+const saveTimers = new Map();
+let retryTimer = null;
+
+function setSaveStatus(next) {
+  saveStatus = next;
+  statusListeners.forEach((listen) => listen(next));
+}
+
+export function onSaveStatus(listen) {
+  statusListeners.add(listen);
+  listen(saveStatus);
+  return () => statusListeners.delete(listen);
+}
+
+function nothingPending(pending) {
   return !Object.keys(pending.upserts).length && !pending.deletes.length;
+}
+
+function settle(ok) {
+  clearTimeout(retryTimer);
+  if (saveTimers.size) setSaveStatus('saving');
+  else setSaveStatus(ok ? 'saved' : 'waiting');
+  if (!ok) retryTimer = setTimeout(() => flushPendingCloud(), 15000);
+}
+
+async function flushOnce() {
+  const start = loadPending();
+  if (nothingPending(start)) {
+    settle(true);
+    return true;
+  }
+  const user = await sessionUser();
+  if (!user) {
+    // Signed out: nothing to send anywhere.
+    settle(true);
+    return false;
+  }
+  for (const [id, profile] of Object.entries(start.upserts)) {
+    if (!(await upsertProfile(user, profile))) continue;
+    // Only clear it if it wasn't changed again while saving.
+    const now = loadPending();
+    if (JSON.stringify(now.upserts[id]) === JSON.stringify(profile)) {
+      delete now.upserts[id];
+      savePending(now);
+    }
+  }
+  for (const id of start.deletes) {
+    if (!(await removeProfile(user, id))) continue;
+    const now = loadPending();
+    now.deletes = now.deletes.filter((x) => x !== id);
+    savePending(now);
+  }
+  const ok = nothingPending(loadPending());
+  settle(ok);
+  return ok;
+}
+
+let flushChain = Promise.resolve(true);
+export function flushPendingCloud() {
+  flushChain = flushChain.then(flushOnce, flushOnce);
+  return flushChain;
 }
 
 // The family's players, or null when signed out or unreachable (callers
@@ -252,25 +301,33 @@ export async function loadCloudProfiles() {
   }
 }
 
-export async function saveCloudProfile(profile) {
-  const user = await sessionUser();
-  if (!user) return;
-  const done = await upsertProfile(user, profile);
+// Saves a player to the family account (when signed in). It's written to
+// this device first, so it survives going offline or closing the app.
+export function saveCloudProfile(profile, { wait = 700 } = {}) {
+  if (!rememberedAccount()) return;
   const pending = loadPending();
-  if (done) delete pending.upserts[profile.id];
-  else {
-    pending.upserts[profile.id] = profile;
-    pending.deletes = pending.deletes.filter((id) => id !== profile.id);
-  }
+  pending.upserts[profile.id] = profile;
+  pending.deletes = pending.deletes.filter((id) => id !== profile.id);
   savePending(pending);
+  clearTimeout(saveTimers.get(profile.id));
+  saveTimers.set(
+    profile.id,
+    setTimeout(() => {
+      saveTimers.delete(profile.id);
+      flushPendingCloud();
+    }, wait),
+  );
+  setSaveStatus('saving');
 }
 
-export async function deleteCloudProfile(profileId) {
-  const user = await sessionUser();
-  if (!user) return;
-  const done = await removeProfile(user, profileId);
+export function deleteCloudProfile(profileId) {
+  if (!rememberedAccount()) return;
+  clearTimeout(saveTimers.get(profileId));
+  saveTimers.delete(profileId);
   const pending = loadPending();
   delete pending.upserts[profileId];
-  if (!done && !pending.deletes.includes(profileId)) pending.deletes.push(profileId);
+  if (!pending.deletes.includes(profileId)) pending.deletes.push(profileId);
   savePending(pending);
+  setSaveStatus('saving');
+  flushPendingCloud();
 }

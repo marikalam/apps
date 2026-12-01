@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { deleteAccount, requestPasswordReset, signIn, signOut, signUp, updatePassword } from './cloud.js';
+import { deleteAccount, onSaveStatus, requestPasswordReset, signIn, signOut, signUp, updatePassword } from './cloud.js';
 import { Avatar } from './bits.jsx';
 import { BY_ID, flagUrl } from './geo.js';
 import { learnedCount } from './store.js';
@@ -56,6 +56,13 @@ export function PlayerSettingsCard({ profile, onUpdate, onRemove, canRemove, sta
           className="profile-name-input"
           value={profile.name}
           onChange={(e) => onUpdate({ name: e.target.value })}
+          onBlur={() => {
+            if (!profile.name.trim()) onUpdate({ name: 'Explorer' });
+          }}
+          enterKeyHint="done"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
           aria-label={`${profile.name} name`}
         />
         <button className="remove-player-btn" type="button" onClick={onRemove} disabled={!canRemove}>
@@ -70,6 +77,32 @@ export function PlayerSettingsCard({ profile, onUpdate, onRemove, canRemove, sta
       <p className="settings-help">Home country (where the journey starts)</p>
       <HomePicker value={profile.home} onChange={(home) => onUpdate({ home })} compact />
     </section>
+  );
+}
+
+// The bottom of the Players screen: every change saves by itself, and
+// this says so, with a big Done button to go back to playing.
+export function PlayersDone({ user, onDone }) {
+  const [status, setStatus] = useState('saved');
+  useEffect(() => onSaveStatus(setStatus), []);
+  let note = 'Saved on this device ✓';
+  if (user) {
+    note =
+      status === 'saving'
+        ? 'Saving…'
+        : status === 'waiting'
+          ? 'Saved on this device. It will sync to your account soon.'
+          : 'Saved to your account ✓';
+  }
+  return (
+    <>
+      <button className="pill-btn-primary pill-btn-full players-done" type="button" onClick={onDone}>
+        Done
+      </button>
+      <p className={`players-saved${status === 'saved' ? ' players-saved-ok' : ''}`} role="status">
+        {note}
+      </p>
+    </>
   );
 }
 
@@ -214,7 +247,16 @@ export function AccountScreen({ user, playerCount, onSignedIn, onAccountDeleted,
         setMode('sign-in');
       }
     } catch (err) {
-      setError(err.message);
+      if (mode === 'sign-up' && /already registered|already been registered|already exists/i.test(err.message || '')) {
+        // They already have a family account (from another Pop app):
+        // take them straight to Sign in with their email filled in.
+        setMode('sign-in');
+        setPassword('');
+        setConfirmPassword('');
+        setNotice(`${email} already has a family account. Sign in with its password.`);
+      } else {
+        setError(err.message);
+      }
     } finally {
       setBusy(false);
     }

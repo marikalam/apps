@@ -1829,3 +1829,174 @@ button {
   font-weight: 600;
   color: var(--accent-blue);
 }
+
+/* ------------------------------------------------------------------
+   Kid-sized touch targets. Every button, link and field is at least
+   48px tall (Apple's minimum is 44; small fingers need a bit more), with
+   text big enough to read without squinting. Kept in one place so a new
+   button can't quietly come out small.
+   ------------------------------------------------------------------ */
+.logo {
+  min-height: 48px;
+}
+
+.profile-pill {
+  height: 48px;
+  padding: 0 14px 0 6px;
+  gap: 8px;
+}
+
+.profile-pill-name {
+  max-width: 120px;
+  font-size: 15px;
+}
+
+.account-btn-signed-in {
+  width: 48px;
+  height: 48px;
+  font-size: 18px;
+}
+
+.account-btn-signed-out {
+  min-height: 48px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 14px 0 4px;
+  font-size: 16px;
+}
+
+.back-link-center {
+  justify-content: center;
+}
+
+.home-link,
+.map-card-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 4px;
+  font-size: 16px;
+}
+
+.today-start {
+  min-height: 52px;
+  font-size: 17px;
+}
+
+.level-pill,
+.hint-btn {
+  min-height: 48px;
+  padding-inline: 16px;
+}
+
+.hint-btn {
+  font-size: 17px;
+}
+
+.profile-menu-item,
+.profile-settings-item {
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.level-menu-item {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.home-picker-item,
+.home-picker-current {
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.auth-tab {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.auth-forgot-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  font-size: 15px;
+}
+
+.auth-field input,
+.profile-name-input,
+.add-profile input,
+.welcome-name {
+  min-height: 52px;
+  font-size: 17px;
+}
+
+.remove-player-btn {
+  min-height: 48px;
+  padding-inline: 14px;
+  font-size: 15px;
+}
+
+.sync-status {
+  min-height: 52px;
+  font-size: 15px;
+}
+
+.add-profile .pill-btn-primary,
+.pill-btn-primary,
+.pill-btn-secondary {
+  min-height: 52px;
+  font-size: 18px;
+}
+
+.map-zoom button {
+  width: 48px;
+  height: 48px;
+  font-size: 24px;
+}
+
+.settings-help {
+  font-size: 14px;
+  text-transform: none;
+}
+
+/* A clear "Done" at the bottom of the Players screen, with a note that
+   every change is already saved. */
+.players-done {
+  margin-top: 20px;
+}
+
+.players-saved {
+  margin: 10px 0 0;
+  text-align: center;
+  color: var(--ink-dim);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.players-saved-ok {
+  color: #1e8a52;
+}
+
+/* Signed out, the header button just says "Sign in": room for the
+   player's whole name next to it. */
+@media (max-width: 430px) {
+  .account-btn-line2 {
+    display: none;
+  }
+}
+
+.password-toggle {
+  width: 48px;
+  height: 48px;
+}
+
+.home-picker-search {
+  min-height: 52px;
+  font-size: 17px;
+}

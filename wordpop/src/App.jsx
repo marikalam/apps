@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccountButton, AccountScreen, AddPlayerForm, PlayerSettingsCard, SyncStatus } from './Account.jsx';
+import { AccountButton, AccountScreen, AddPlayerForm, PlayerSettingsCard, PlayersDone, SyncStatus } from './Account.jsx';
 import { Buzzy, LogoMark, Wordmark } from './bits.jsx';
 import { ExploreLetters, WordBank } from './Explore.jsx';
 import ProfileSwitcher from './ProfileSwitcher.jsx';
@@ -58,7 +58,8 @@ function Welcome({ onDone }) {
       <div className="modal welcome">
         <Buzzy size={84} />
         <h2 className="welcome-title">How old is your child?</h2>
-        <p className="welcome-sub">Tap one and start playing.</p>
+        <input className="welcome-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Their first name (optional)" aria-label="Their first name" />
+        <p className="welcome-sub">Then tap their age to start playing.</p>
         <div className="welcome-grid">
           {GRADES.map((g) => (
             <button key={g.id} className="welcome-grade" style={{ '--grade-color': g.color }} onClick={() => onDone(g.id, name)}>
@@ -68,7 +69,6 @@ function Welcome({ onDone }) {
             </button>
           ))}
         </div>
-        <input className="welcome-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Their first name (optional)" aria-label="Their first name" />
         <button className="back-link" onClick={() => onDone(null, name)}>
           Skip for now
         </button>
@@ -425,6 +425,7 @@ export default function App() {
               />
             ))}
             <AddPlayerForm onAdd={(name) => addPlayer(name)} />
+            <PlayersDone user={user} onDone={() => setView('home')} />
           </>
         )}
 

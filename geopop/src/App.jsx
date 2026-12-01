@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccountButton, AccountScreen, AddPlayerForm, PlayerSettingsCard, SyncStatus } from './Account.jsx';
+import { AccountButton, AccountScreen, AddPlayerForm, PlayerSettingsCard, PlayersDone, SyncStatus } from './Account.jsx';
 import { Confetti, Globie, LogoMark, Wordmark } from './bits.jsx';
 import { COUNTRIES } from './data/countries.js';
 import { Explore, MapKey, Passport, progressColor } from './Explore.jsx';
@@ -433,6 +433,7 @@ export default function App() {
                 saveCloudProfile(np);
               }}
             />
+            <PlayersDone user={user} onDone={() => setView('home')} />
           </>
         )}
 
